@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>TraceBox OSINT — Panel Local</title>
+  <style>
+    body { font-family: Consolas, monospace; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }
+    .box { max-width: 1000px; margin: 0 auto; }
+    h1 { color: #58a6ff; margin-bottom: 6px; }
+    .note { color: #8b949e; font-size: 13px; margin-bottom: 20px; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    input, button { background: #161b22; color: #e6edf3; border: 1px solid #30363d; padding: 9px 12px; border-radius: 6px; font-family: inherit; }
+    input { flex: 1; min-width: 220px; }
+    button { cursor: pointer; background: #238636; border-color: #2ea043; font-weight: bold; }
+    button.sec { background: #1f6feb; border-color: #388bfd; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    pre { background: #0d1117; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; color: #7ee787; }
+    .rel { color: #d2a8ff; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>TraceBox OSINT</h1>
+    <div class="note">Uso ético y legal: inteligencia de fuentes abiertas (OSINT) y objetivos autorizados.</div>
+
+    <div class="bar">
+      <input id="caseInput" value="default" placeholder="Nombre del caso (ej: caso_1)" />
+      <input id="targetInput" placeholder="Dominio, correo o username (ej: example.com)" />
+      <button onclick="runScan()">Escanear</button>
+      <button class="sec" onclick="exportCase('md')">Exportar MD</button>
+      <button class="sec" onclick="exportCase('json')">Exportar JSON</button>
+    </div>
+
+    <div id="status" class="note"></div>
+    <h3>Relaciones</h3>
+    <div id="relations" class="card">Sin relaciones aún.</div>
+    <h3>Hallazgos</h3>
+    <div id="findings"></div>
+  </div>
+
+  <script>
+    async function loadState() {
+      const caseName = document.getElementById("caseInput").value.trim() || "default";
+      const res = await fetch(`/api/state?case=${encodeURIComponent(caseName)}`);
+      const data = await res.json();
+
+      const relBox = document.getElementById("relations");
+      if (!data.relations || data.relations.length === 0) {
+        relBox.innerHTML = "Sin relaciones aún.";
+      } else {
+        relBox.innerHTML = data.relations.map(r =>
+          `<div class="rel">[${r.source_entity}] --(${r.relation_type})--> [${r.target_entity}]</div>`
+        ).join("");
+      }
+
+      const findBox = document.getElementById("findings");
+      if (!data.findings || data.findings.length === 0) {
+        findBox.innerHTML = `<div class="card">Sin hallazgos en este caso.</div>`;
+      } else {
+        findBox.innerHTML = data.findings.map(f => `
+          <div class="card">
+            <strong>${f.target}</strong> <span>(${f.target_type} · ${f.module})</span>
+            <div>${f.summary}</div>
+            <pre>${JSON.stringify(f.data, null, 2)}</pre>
+          </div>
+        `).join("");
+      }
+    }
+
+    async function runScan() {
+      const caseName = document.getElementById("caseInput").value.trim() || "default";
+      const target = document.getElementById("targetInput").value.trim();
+      if (!target) return;
+      document.getElementById("status").textContent = "Ejecutando consulta...";
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ case: caseName, target })
+      });
+      const out = await res.json();
+      document.getElementById("status").textContent = out.ok ? "Listo." : (out.error || "Error");
+      await loadState();
+    }
+
+    async function exportCase(fmt) {
+      const caseName = document.getElementById("caseInput").value.trim() || "default";
+      const res = await fetch("/api/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ case: caseName, format: fmt })
+      });
+      const out = await res.json();
+      document.getElementById("status").textContent = out.ok ? `Exportado en: ${out.path}` : "Error al exportar";
+    }
+
+    loadState();
+  </script>
+</body>
+</html>
